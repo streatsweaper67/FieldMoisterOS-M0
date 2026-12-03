@@ -1,0 +1,41 @@
+#!/bin/sh
+# Shrink the ISO by removing firmware that only datacenter, telephony or
+# network-switch hardware uses.
+#
+# LB_FIRMWARE_CHROOT=true installs every package in non-free-firmware so the
+# live USB works on as much laptop/desktop hardware as possible. Some of those
+# packages are large and can never be used on a field laptop:
+#   firmware-marvell-prestera       Marvell Prestera switch ASICs (~61 MB)
+#   firmware-nvidia-tesla-*-gsp     GSP blobs for NVIDIA's proprietary
+#                                   datacenter driver, which we do not ship
+#                                   (nouveau uses firmware-nvidia-graphics,
+#                                   which is kept) (~39 MB)
+#   firmware-netronome, -qlogic,    10/25/100 GbE server NICs and FC HBAs
+#   -netxen, -cavium, -myricom
+#   dahdi-firmware-nonfree          Asterisk telephony cards
+#
+# Nothing on the image depends on these; they are only Recommended by
+# firmware-libertas and live-task-non-free-firmware-server, so purging them
+# does not remove any other package.
+set -e
+
+DROP="firmware-marvell-prestera firmware-netronome firmware-qlogic \
+firmware-netxen firmware-cavium firmware-myricom dahdi-firmware-nonfree"
+
+# Match every packaged GSP version (e.g. firmware-nvidia-tesla-535-gsp).
+GSP=$(dpkg-query -W -f '${Package}\n' 'firmware-nvidia-tesla-*-gsp' 2>/dev/null || true)
+
+INSTALLED=""
+for pkg in $DROP $GSP; do
+    if dpkg-query -W -f '${Status}' "$pkg" 2>/dev/null | grep -q 'install ok installed'; then
+        INSTALLED="$INSTALLED $pkg"
+    fi
+done
+
+if [ -n "$INSTALLED" ]; then
+    echo "FieldMoisterOS: removing server-only firmware:$INSTALLED"
+    # shellcheck disable=SC2086 # word splitting of the package list is intended
+    DEBIAN_FRONTEND=noninteractive apt-get purge -y --no-auto-remove $INSTALLED
+else
+    echo "FieldMoisterOS: no server-only firmware installed; nothing to remove"
+fi

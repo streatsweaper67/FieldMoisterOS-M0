@@ -3,7 +3,7 @@ set -eu
 
 export MKSQUASHFS_OPTIONS="-comp xz -b 1M -Xdict-size 100% -Xbcj x86"
 
-lb config noauto --apt-indices false --apt-recommends false --chroot-squashfs-compression-type xz \
+lb config noauto --apt-indices true --apt-recommends true --chroot-squashfs-compression-type xz \
   --mode debian \
   --distribution trixie \
   --architectures amd64 \

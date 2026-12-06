@@ -1,7 +1,6 @@
 #!/bin/sh
 set -e
-apt-get autoremove --purge -y
+
+# Remove downloaded APT archives only.
+# Preserve package indexes and installed runtime files.
 apt-get clean
-rm -rf /var/lib/apt/lists/* /var/cache/apt/archives/*.deb
-rm -rf /tmp/* /var/tmp/* /var/log/* /var/cache/man/*
-find /usr/share/doc -depth -type f ! -name copyright -delete 2>/dev/null || true

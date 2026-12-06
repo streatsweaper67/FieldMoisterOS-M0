@@ -47,7 +47,7 @@ fi
 mkdir -p output
 
 echo "========== CONFIGURING FIELDMOISTEROS ${VERSION} =========="
-$SUDO lb config
+$SUDO lb config --chroot-squashfs-compression-type xz --apt-recommends false --apt-indices false
 
 echo
 echo "========== BUILDING DEBIAN TRIXIE ISO =========="

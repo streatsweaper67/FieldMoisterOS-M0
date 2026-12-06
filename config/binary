@@ -7,7 +7,7 @@ LB_IMAGE_TYPE="iso-hybrid"
 LB_BINARY_FILESYSTEM="fat32"
 
 # Set apt/aptitude generic indices
-LB_APT_INDICES="true"
+LB_APT_INDICES="false"
 
 # Set boot parameters
 LB_BOOTAPPEND_LIVE="boot=live components hostname=fieldmoisteros quiet splash"
@@ -31,7 +31,7 @@ LB_BOOTLOADERS="syslinux grub-efi"
 LB_CHECKSUMS="sha256"
 
 # Set compression
-LB_COMPRESSION="none"
+LB_COMPRESSION="xz"
 
 # Support dm-verity on rootfs
 LB_DM_VERITY=""
@@ -77,10 +77,10 @@ LB_ISO_APPLICATION="FieldMoisterOS 0.1.0 (M0)"
 LB_ISO_PREPARER="live-build @LB_VERSION@; https://salsa.debian.org/live-team/live-build"
 
 # Set iso publisher
-LB_ISO_PUBLISHER="FieldMoisterOS"
+LB_ISO_PUBLISHER="FieldMoisterOS Project"
 
 # Set iso volume (max 32 chars)
-LB_ISO_VOLUME="FieldMoisterOS-M0"
+LB_ISO_VOLUME="FIELDMOISTEROS_01"
 
 # Set jffs2 eraseblock size
 LB_JFFS2_ERASEBLOCK=""

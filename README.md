@@ -17,6 +17,7 @@ FieldMoisterOS is a lightweight, modular security, privacy, development, and dig
 ## The `fmos` helper
 
 ```text
+fmos center                   open the interactive whiptail Control Center
 fmos info                     system, firewall, Tor, and forensic-mode status
 fmos update                   apt update + full-upgrade
 fmos module list              optional tool modules and install status
@@ -25,7 +26,9 @@ fmos module install osint     install a module (recon, web-audit, wireless-lab,
                               packet-analysis)
 fmos tor on|off|status|check  control Tor and verify routing
 fmos firewall status|on|off   manage ufw
+fmos forensic                 inspect Forensic Mode and block-device RO state
 fmos case new <name>          create ~/Cases/<date>-<name> with notes and hash log
+fmos case list                list existing case folders
 fmos hash <file>...           timestamped SHA-256 + MD5 for evidence files
 ```
 

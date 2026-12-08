@@ -1,6 +1,0 @@
-#!/bin/sh
-set -e
-
-# Remove downloaded APT archives only.
-# Preserve package indexes and installed runtime files.
-apt-get clean

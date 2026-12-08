@@ -1,0 +1,317 @@
+#!/usr/bin/env bash
+# FieldMoisterOS Control Center - lightweight whiptail interface for fmos.
+set -Eeuo pipefail
+
+TITLE="FieldMoisterOS | CONTROL CENTER"
+FMOS="${FMOS:-/usr/local/bin/fmos}"
+MODULE_DIR="${FMOS_MODULE_DIR:-/usr/share/fieldmoisteros/modules}"
+TOOL_DIR="${FMOS_TOOL_DIR:-/usr/local/bin}"
+RUNDIR="$(mktemp -d "${TMPDIR:-/tmp}/fmos-center.XXXXXX")"
+trap 'rm -rf "$RUNDIR"' EXIT
+
+fail() {
+    whiptail --title "$TITLE" --msgbox "$1" 10 72 || true
+    exit 1
+}
+
+command -v whiptail >/dev/null 2>&1 || {
+    printf '%s\n' "FieldMoisterOS Control Center requires whiptail. Install it with: sudo apt install whiptail" >&2
+    exit 1
+}
+[[ -x "$FMOS" ]] || fail "The fmos system helper was not found at $FMOS."
+
+confirm() {
+    whiptail --title "$TITLE" --yesno "$1" 11 72
+}
+
+show_file() {
+    local heading="$1" file="$2"
+    whiptail --title "$heading" --textbox "$file" 22 76 || true
+}
+
+show_report() {
+    local heading="$1"
+    shift
+    local file="$RUNDIR/report.txt"
+    : > "$file"
+    "$@" > "$file" 2>&1 || true
+    show_file "$heading" "$file"
+}
+
+run_action() {
+    local heading="$1"; shift
+    local file="$RUNDIR/action.txt" rc=0
+    : > "$file"
+    "$@" > "$file" 2>&1 || rc=$?
+    {
+        printf '\n\n----------------------------------------\n'
+        printf 'Command exit status: %s\n' "$rc"
+        if (( rc == 0 )); then
+            printf 'Result: completed\n'
+        else
+            printf 'Result: command failed; review the output above\n'
+        fi
+    } >> "$file"
+    show_file "$heading" "$file"
+}
+
+system_report() {
+    printf 'FIELDMOISTEROS SYSTEM OVERVIEW\n'
+    printf '==============================\n\n'
+    "$FMOS" info 2>&1 || true
+    printf '\nUPTIME\n------\n'
+    uptime 2>&1 || true
+    printf '\nMEMORY\n------\n'
+    free -h 2>&1 || true
+    printf '\nFILESYSTEMS\n-----------\n'
+    df -hT 2>&1 || true
+    printf '\nBLOCK DEVICES\n-------------\n'
+    lsblk -o NAME,SIZE,TYPE,FSTYPE,RO,MOUNTPOINTS 2>&1 || lsblk 2>&1 || true
+}
+
+network_report() {
+    printf 'NETWORK OVERVIEW\n'
+    printf '================\n\n'
+    printf 'NetworkManager general status\n-----------------------------\n'
+    nmcli general status 2>&1 || true
+    printf '\nDevices\n-------\n'
+    nmcli device status 2>&1 || true
+    printf '\nIP addresses\n------------\n'
+    ip -brief address 2>&1 || true
+    printf '\nDefault route\n-------------\n'
+    ip route show default 2>&1 || true
+    printf '\nDNS configuration\n------------------\n'
+    if command -v resolvectl >/dev/null 2>&1; then
+        resolvectl status 2>&1 || cat /etc/resolv.conf 2>&1 || true
+    else
+        cat /etc/resolv.conf 2>&1 || true
+    fi
+}
+
+security_report() {
+    printf 'SECURITY STATUS\n'
+    printf '===============\n\n'
+    printf 'Firewall (UFW)\n---------------\n'
+    "$FMOS" firewall status 2>&1 || true
+    printf '\nAppArmor\n--------\n'
+    printf 'Service: '
+    systemctl is-active apparmor.service 2>&1 || true
+    printf 'Enabled: '
+    systemctl is-enabled apparmor.service 2>&1 || true
+    printf '\nAutomatic updates\n-----------------\n'
+    systemctl is-enabled unattended-upgrades.service 2>&1 || true
+    printf '\nForensic mode\n-------------\n'
+    "$FMOS" forensic 2>&1 || true
+}
+
+network_menu() {
+    show_report "NETWORK STATUS" network_report
+}
+
+security_menu() {
+    while true; do
+        local choice
+        choice=$(whiptail --title "$TITLE | SECURITY" --menu "Security controls" 18 76 8 \
+            status "View firewall, AppArmor, and forensic status" \
+            forensic "Inspect Forensic Mode write-block state" \
+            firewall-on "Enable the UFW firewall" \
+            firewall-off "Disable the UFW firewall" \
+            back "Return to the Control Center" 3>&1 1>&2 2>&3) || return 0
+        case "$choice" in
+            status) show_report "SECURITY STATUS" security_report ;;
+            forensic) run_action "FORENSIC MODE STATUS" "$FMOS" forensic ;;
+            firewall-on)
+                if confirm "Enable UFW now? Incoming connections will be filtered according to the configured rules."; then
+                    run_action "ENABLE FIREWALL" "$FMOS" firewall on
+                fi ;;
+            firewall-off)
+                if confirm "Disable UFW? This removes the host firewall protection until it is enabled again."; then
+                    run_action "DISABLE FIREWALL" "$FMOS" firewall off
+                fi ;;
+            back) return 0 ;;
+        esac
+    done
+}
+
+tor_menu() {
+    while true; do
+        local choice
+        choice=$(whiptail --title "$TITLE | PRIVACY" --menu "Tor is off by default. Choose an action." 17 76 7 \
+            status "Show Tor service status" \
+            on "Start the local Tor service" \
+            off "Stop the local Tor service" \
+            check "Check the current Tor exit IP (requires internet)" \
+            back "Return to the Control Center" 3>&1 1>&2 2>&3) || return 0
+        case "$choice" in
+            status) run_action "TOR STATUS" "$FMOS" tor status ;;
+            on)
+                if confirm "Start Tor service? This starts the local Tor daemon; it does not automatically route all system traffic through Tor."; then
+                    run_action "START TOR" "$FMOS" tor on
+                fi ;;
+            off)
+                if confirm "Stop the Tor service?"; then
+                    run_action "STOP TOR" "$FMOS" tor off
+                fi ;;
+            check)
+                if confirm "Contact the Tor Project check service to verify Tor routing?"; then
+                    run_action "TOR ROUTING CHECK" "$FMOS" tor check
+                fi ;;
+            back) return 0 ;;
+        esac
+    done
+}
+
+module_menu() {
+    [[ -d "$MODULE_DIR" ]] || {
+        whiptail --title "$TITLE" --msgbox "No module directory was found at $MODULE_DIR." 10 72 || true
+        return 0
+    }
+    local -a options=()
+    local file name desc
+    shopt -s nullglob
+    for file in "$MODULE_DIR"/*.list; do
+        name="$(basename "$file" .list)"
+        desc="$(sed -n '1s/^# *//p' "$file")"
+        [[ -n "$desc" ]] || desc="Optional tool collection"
+        options+=("$name" "$desc")
+    done
+    shopt -u nullglob
+    ((${#options[@]})) || {
+        whiptail --title "$TITLE" --msgbox "No optional modules are currently defined." 10 72 || true
+        return 0
+    }
+
+    while true; do
+        local selected action
+        selected=$(whiptail --title "$TITLE | TOOL MODULES" --menu "Select a module" 22 76 10 "${options[@]}" 3>&1 1>&2 2>&3) || return 0
+        action=$(whiptail --title "$TITLE | $selected" --menu "Choose an action" 16 72 6 \
+            details "View package list and installation state" \
+            install "Install or complete this module" \
+            remove "Remove this module's packages" \
+            back "Return to module list" 3>&1 1>&2 2>&3) || continue
+        case "$action" in
+            details) run_action "MODULE: $selected" "$FMOS" module show "$selected" ;;
+            install)
+                if confirm "Install packages in module '$selected'? This uses APT and may download a substantial amount of data."; then
+                    run_action "INSTALL MODULE: $selected" "$FMOS" module install "$selected"
+                fi ;;
+            remove)
+                if confirm "Remove packages belonging to module '$selected'?"; then
+                    run_action "REMOVE MODULE: $selected" "$FMOS" module remove "$selected"
+                fi ;;
+            back) ;;
+        esac
+    done
+}
+
+maintenance_menu() {
+    while true; do
+        local choice
+        choice=$(whiptail --title "$TITLE | MAINTENANCE" --menu "System maintenance" 17 78 7 \
+            updates "Refresh package lists and install upgrades" \
+            upgradable "List packages with available upgrades" \
+            logs "Show recent system warnings and errors" \
+            back "Return to the Control Center" 3>&1 1>&2 2>&3) || return 0
+        case "$choice" in
+            updates)
+                if confirm "Run fmos update? This refreshes APT and applies available full upgrades."; then
+                    run_action "SYSTEM UPDATE" "$FMOS" update
+                fi ;;
+            upgradable)
+                run_action "AVAILABLE PACKAGE UPDATES" bash -c 'apt list --upgradable 2>/dev/null' ;;
+            logs)
+                run_action "RECENT SYSTEM WARNINGS" journalctl -b -p warning..alert -n 100 --no-pager ;;
+            back) return 0 ;;
+        esac
+    done
+}
+
+evidence_menu() {
+    while true; do
+        local choice name path
+        choice=$(whiptail --title "$TITLE | EVIDENCE" --menu "Evidence and case tools" 17 78 7 \
+            new-case "Create a new case folder" \
+            list-cases "List existing case folders" \
+            hash-file "Calculate SHA-256 and MD5 for a file" \
+            forensic "Check Forensic Mode write-block status" \
+            forensics "Open the digital forensics helper" \
+            back "Return to the Control Center" 3>&1 1>&2 2>&3) || return 0
+        case "$choice" in
+            new-case)
+                name=$(whiptail --title "$TITLE | NEW CASE" --inputbox "Enter a short case name:" 10 72 3>&1 1>&2 2>&3) || continue
+                [[ -n "${name//[[:space:]]/}" ]] || continue
+                run_action "CREATE CASE" "$FMOS" case new "$name" ;;
+            list-cases)
+                run_action "CASE FOLDERS" "$FMOS" case list ;;
+            hash-file)
+                path=$(whiptail --title "$TITLE | HASH FILE" --inputbox "Enter the file path to hash:" 10 76 3>&1 1>&2 2>&3) || continue
+                [[ -n "$path" ]] || continue
+                [[ "$path" == \~/* ]] && path="$HOME/${path#\~/}"
+                run_action "EVIDENCE FILE HASH" "$FMOS" hash "$path" ;;
+            forensic)
+                run_action "FORENSIC MODE STATUS" "$FMOS" forensic ;;
+            forensics)
+                if [[ -x "$TOOL_DIR/fieldmoisteros-forensics" ]]; then
+                    "$TOOL_DIR/fieldmoisteros-forensics"
+                else
+                    whiptail --title "$TITLE" --msgbox "The forensics helper is not installed." 10 72 || true
+                fi ;;
+            back) return 0 ;;
+        esac
+    done
+}
+
+tools_menu() {
+    while true; do
+        local choice target
+        choice=$(whiptail --title "$TITLE | TOOL WORKSPACES" --menu "Open a tool helper" 18 76 8 \
+            nmap "Network discovery and authorized scanning" \
+            tshark "Packet capture and analysis guidance" \
+            whois "WHOIS and DNS lookup guidance" \
+            forensics "Digital forensics workspace" \
+            shell "Open an interactive shell" \
+            back "Return to the Control Center" 3>&1 1>&2 2>&3) || return 0
+        case "$choice" in
+            nmap) target="$TOOL_DIR/fieldmoisteros-nmap" ;;
+            tshark) target="$TOOL_DIR/fieldmoisteros-tshark" ;;
+            whois) target="$TOOL_DIR/fieldmoisteros-whois" ;;
+            forensics) target="$TOOL_DIR/fieldmoisteros-forensics" ;;
+            shell) bash -i; continue ;;
+            back) return 0 ;;
+        esac
+        if [[ -x "$target" ]]; then
+            "$target"
+        else
+            whiptail --title "$TITLE" --msgbox "Tool helper not found: $target" 10 72 || true
+        fi
+    done
+}
+
+while true; do
+    choice=$(whiptail --title "$TITLE" --menu "Welcome. Select a system area." 22 82 11 \
+        overview "System health, hardware, memory and storage" \
+        network "Network interfaces, routes and DNS" \
+        security "Firewall, AppArmor and forensic status" \
+        privacy "Tor service controls and routing check" \
+        modules "Browse, install and remove optional tool modules" \
+        tools "Open Nmap, TShark, WHOIS and forensics helpers" \
+        evidence "Create cases, list cases and hash evidence files" \
+        maintenance "Updates, package status and system logs" \
+        help "Control Center help" \
+        exit "Exit Control Center" 3>&1 1>&2 2>&3) || exit 0
+
+    case "$choice" in
+        overview) show_report "SYSTEM OVERVIEW" system_report ;;
+        network) network_menu ;;
+        security) security_menu ;;
+        privacy) tor_menu ;;
+        modules) module_menu ;;
+        tools) tools_menu ;;
+        evidence) evidence_menu ;;
+        maintenance) maintenance_menu ;;
+        help)
+            whiptail --title "$TITLE | HELP" --msgbox \
+                "The Control Center is a graphical-terminal menu for existing FieldMoisterOS commands.\n\nChanges such as firewall settings, Tor service control, module installation and system updates may require your password.\n\nTor is not a system-wide VPN. Starting Tor only starts the local service; use torsocks or proxychains4 for supported applications.\n\nOnly scan systems and networks you own or are authorized to assess. Preserve original evidence and work from forensic copies." 18 76 || true ;;
+        exit) exit 0 ;;
+    esac
+done

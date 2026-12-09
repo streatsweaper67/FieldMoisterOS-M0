@@ -1,6 +1,7 @@
 #!/bin/sh
 set -e
 
+# Remove downloaded APT archives and temporary files while preserving package
+# indexes (matching LB_APT_INDICES="true" in auto/config and config/binary).
 apt-get clean
-rm -rf /var/lib/apt/lists/*
 rm -rf /tmp/* /var/tmp/*

@@ -1,0 +1,5 @@
+podman
+buildah
+qemu-system-x86
+qemu-utils
+virt-manager

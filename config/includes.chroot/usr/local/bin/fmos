@@ -2,8 +2,11 @@
 # fmos - FieldMoisterOS system helper
 set -Eeuo pipefail
 
-MODULE_DIR="/usr/share/fieldmoisteros/modules"
-VERSION="$(cat /etc/fieldmoisteros-version 2>/dev/null || echo unknown)"
+MODULE_DIR="${FMOS_MODULE_DIR:-/usr/share/fieldmoisteros/modules}"
+VERSION_FILE="${FMOS_VERSION_FILE:-/etc/fieldmoisteros-version}"
+CASES_DIR="${FMOS_CASES_DIR:-$HOME/Cases}"
+CONTROL_CENTER="${FMOS_CONTROL_CENTER:-/usr/local/bin/fieldmoisteros-control-center}"
+VERSION="$(cat "$VERSION_FILE" 2>/dev/null || echo unknown)"
 
 c_ok=$'\e[32m'; c_warn=$'\e[33m'; c_bad=$'\e[31m'; c_hi=$'\e[36m'; c_off=$'\e[0m'
 [[ -t 1 ]] || { c_ok=""; c_warn=""; c_bad=""; c_hi=""; c_off=""; }
@@ -17,6 +20,7 @@ FieldMoisterOS ${VERSION} helper
 
 Usage: fmos <command> [args]
 
+  center                   Open the interactive Control Center
   info                     System, live/installed, firewall, and Tor status
   update                   Refresh package lists and apply all updates
   module list              List optional tool modules and install status
@@ -25,7 +29,9 @@ Usage: fmos <command> [args]
   module remove <name>...  Remove a module's packages
   tor on|off|status|check  Control the Tor service and verify routing
   firewall status|on|off   Show or change the ufw firewall
+  forensic                 Inspect Forensic Mode and disk read-only state
   case new <name>          Create a case folder with notes and hash log
+  case list                List existing case folders
   hash <file>...           Print SHA-256 and MD5 for evidence files
   help                     Show this help
 
@@ -47,14 +53,17 @@ cmd_module() {
     case "$sub" in
         list)
             printf "%-16s %-10s %s\n" MODULE STATUS DESCRIPTION
-            for f in "$MODULE_DIR"/*.list; do
+            shopt -s nullglob
+            local files=("$MODULE_DIR"/*.list)
+            shopt -u nullglob
+            for f in "${files[@]}"; do
                 local name total=0 have=0 status
                 name="$(basename "$f" .list)"
                 while read -r p; do
                     total=$((total + 1))
                     pkg_installed "$p" && have=$((have + 1))
                 done < <(module_pkgs "$name")
-                if (( have == total )); then status="${c_ok}installed${c_off}"
+                if (( total > 0 && have == total )); then status="${c_ok}installed${c_off}"
                 elif (( have > 0 )); then status="${c_warn}partial${c_off}  "
                 else status="-        "; fi
                 printf "%-16s %s  %s\n" "$name" "$status" "$(module_desc "$name")"
@@ -69,6 +78,7 @@ cmd_module() {
             [[ $# -ge 1 ]] || die "usage: fmos module $sub <name>..."
             local pkgs=()
             for m in "$@"; do mapfile -t -O "${#pkgs[@]}" pkgs < <(module_pkgs "$m"); done
+            (( ${#pkgs[@]} > 0 )) || die "no packages defined for requested module(s)"
             if [[ $sub == install ]]; then
                 need_root apt-get update
                 need_root apt-get install -y "${pkgs[@]}"
@@ -102,29 +112,99 @@ cmd_firewall() {
     esac
 }
 
+secure_boot_status() {
+    if command -v mokutil >/dev/null 2>&1; then
+        mokutil --sb-state 2>/dev/null && return 0
+    fi
+    if [[ -d /sys/firmware/efi ]]; then
+        local sb_var sb_val
+        shopt -s nullglob
+        local vars=(/sys/firmware/efi/efivars/SecureBoot-*)
+        shopt -u nullglob
+        if (( ${#vars[@]} > 0 )) && [[ -r "${vars[0]}" ]]; then
+            sb_var="${vars[0]}"
+            sb_val="$(od -An -t u1 -j4 -N1 "$sb_var" 2>/dev/null | tr -d '[:space:]')"
+            case "$sb_val" in
+                1) echo "SecureBoot enabled"; return 0 ;;
+                0) echo "SecureBoot disabled"; return 0 ;;
+            esac
+        fi
+        echo "UEFI (mokutil not installed)"
+    else
+        echo "disabled (BIOS boot)"
+    fi
+}
+
+cmd_forensic() {
+    local flag="inactive" marker="absent" udisks swap_lines
+    grep -qw fmos_forensic /proc/cmdline 2>/dev/null && flag="active (fmos_forensic)"
+    [[ -f /run/fieldmoisteros-forensic ]] && marker="present (/run/fieldmoisteros-forensic)"
+    udisks="$(systemctl is-active udisks2.service 2>/dev/null || echo inactive)"
+    swap_lines="$(swapon --show --noheadings 2>/dev/null | wc -l || echo 0)"
+
+    echo "${c_hi}Forensic Mode Status${c_off}"
+    echo "  Kernel flag:  $flag"
+    echo "  Boot marker:  $marker"
+    echo "  udisks2:      $udisks"
+    echo "  Active swap:  ${swap_lines} device(s)"
+    echo
+    echo "Block devices (RO=1 means read-only):"
+    if command -v lsblk >/dev/null 2>&1; then
+        lsblk -d -o NAME,RO,SIZE,TYPE,TRAN,MODEL 2>/dev/null || lsblk -d 2>/dev/null || true
+    fi
+    echo
+    echo "Read-only ext4 mount tip: sudo mount -o ro,noload /dev/sdX1 /mnt"
+    echo "Note: software write-blocking protects against accidental writes; use a hardware write-blocker for evidential acquisition."
+}
+
 cmd_info() {
     local mode="installed"
     [[ -d /run/live/medium ]] && mode="live"
     grep -qw fmos_forensic /proc/cmdline 2>/dev/null && mode="$mode (${c_warn}forensic mode: disks write-blocked${c_off})"
     echo "${c_hi}FieldMoisterOS ${VERSION}${c_off}"
-    echo "  Mode:      $mode"
-    echo "  Kernel:    $(uname -r)"
-    echo "  Host:      $(hostname)"
-    echo "  Firewall:  $(systemctl is-active ufw.service 2>/dev/null || echo unknown)"
-    echo "  Tor:       $(systemctl is-active tor.service 2>/dev/null || echo inactive)"
-    echo "  Secure Boot: $(mokutil --sb-state 2>/dev/null || echo 'unknown (mokutil not installed)')"
-    echo "  Modules:   fmos module list"
+    echo "  Mode:        $mode"
+    echo "  Kernel:      $(uname -r)"
+    echo "  Host:        $(hostname)"
+    echo "  Firewall:    $(systemctl is-active ufw.service 2>/dev/null || echo unknown)"
+    echo "  Tor:         $(systemctl is-active tor.service 2>/dev/null || echo inactive)"
+    echo "  Secure Boot: $(secure_boot_status)"
+    echo "  Modules:     fmos module list"
+    echo "  UI:          fmos center"
 }
 
 cmd_case() {
-    [[ ${1:-} == new && -n ${2:-} ]] || die "usage: fmos case new <name>"
-    local dir
-    dir="$HOME/Cases/$(date +%Y%m%d)-${2//[^A-Za-z0-9._-]/_}"
-    mkdir -p "$dir"/{evidence,exports,notes}
-    printf '# Case: %s\nOpened: %s\nExaminer: %s\n\n## Notes\n' "$2" "$(date -Is)" "$USER" > "$dir/notes/README.md"
-    : > "$dir/hashes.log"
-    echo "Created $dir"
-    echo "Log evidence hashes with: fmos hash <file> | tee -a $dir/hashes.log"
+    local sub="${1:-}"
+    case "$sub" in
+        new)
+            [[ -n ${2:-} ]] || die "usage: fmos case new <name>"
+            local slug="${2//[^A-Za-z0-9._-]/_}"
+            [[ -n "$slug" ]] || die "case name must contain letters or digits"
+            local dir
+            dir="$CASES_DIR/$(date +%Y%m%d)-$slug"
+            [[ ! -e "$dir" ]] || die "case directory already exists: $dir"
+            mkdir -p "$dir"/{evidence,exports,notes}
+            printf '# Case: %s\nOpened: %s\nExaminer: %s\n\n## Notes\n' \
+                "$2" "$(date -Is)" "${USER:-$(id -un)}" > "$dir/notes/README.md"
+            : > "$dir/hashes.log"
+            echo "Created $dir"
+            echo "Log evidence hashes with: fmos hash <file> | tee -a $dir/hashes.log" ;;
+        list)
+            if [[ ! -d "$CASES_DIR" ]]; then
+                echo "No cases directory yet ($CASES_DIR)."
+                return 0
+            fi
+            shopt -s nullglob
+            local entries=("$CASES_DIR"/*)
+            shopt -u nullglob
+            if (( ${#entries[@]} == 0 )); then
+                echo "No cases found in $CASES_DIR."
+                return 0
+            fi
+            for entry in "${entries[@]}"; do
+                basename "$entry"
+            done ;;
+        *) die "usage: fmos case <new <name>|list>" ;;
+    esac
 }
 
 cmd_hash() {
@@ -137,11 +217,14 @@ cmd_hash() {
 }
 
 case "${1:-help}" in
+    center)   [[ -x "$CONTROL_CENTER" ]] || die "Control Center not found at $CONTROL_CENTER"
+              exec "$CONTROL_CENTER" ;;
     info)     cmd_info ;;
     update)   need_root apt-get update && need_root apt-get full-upgrade -y ;;
     module|modules) shift; cmd_module "$@" ;;
     tor)      shift; cmd_tor "$@" ;;
     firewall) shift; cmd_firewall "$@" ;;
+    forensic) shift; cmd_forensic "$@" ;;
     case)     shift; cmd_case "$@" ;;
     hash)     shift; cmd_hash "$@" ;;
     help|-h|--help) usage ;;

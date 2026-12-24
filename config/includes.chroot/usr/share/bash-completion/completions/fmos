@@ -3,12 +3,12 @@ _fmos() {
     local cur prev
     cur="${COMP_WORDS[COMP_CWORD]}"; prev="${COMP_WORDS[COMP_CWORD-1]}"
     case "$COMP_CWORD" in
-        1) COMPREPLY=($(compgen -W "info update module tor firewall case hash help" -- "$cur")) ;;
+        1) COMPREPLY=($(compgen -W "center info update module tor firewall forensic case hash help" -- "$cur")) ;;
         2) case "$prev" in
                module)   COMPREPLY=($(compgen -W "list show install remove" -- "$cur")) ;;
                tor)      COMPREPLY=($(compgen -W "on off status check" -- "$cur")) ;;
                firewall) COMPREPLY=($(compgen -W "status on off" -- "$cur")) ;;
-               case)     COMPREPLY=($(compgen -W "new" -- "$cur")) ;;
+               case)     COMPREPLY=($(compgen -W "new list" -- "$cur")) ;;
                hash)     COMPREPLY=($(compgen -f -- "$cur")) ;;
            esac ;;
         *) if [[ ${COMP_WORDS[1]} == module ]]; then

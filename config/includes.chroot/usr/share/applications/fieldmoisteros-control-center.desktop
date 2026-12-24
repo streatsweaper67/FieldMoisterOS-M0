@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=FieldMoisterOS Control Center
+Comment=System health, network, security, modules and maintenance
+Exec=qterminal -e /usr/local/bin/fieldmoisteros-control-center
+Icon=preferences-system
+Terminal=false
+Categories=System;Settings;
+StartupNotify=true

@@ -14,6 +14,7 @@ jq
 less
 nano
 vim-tiny
+whiptail
 file
 usbutils
 pciutils
@@ -30,3 +31,11 @@ firmware-brcm80211
 firmware-mediatek
 firmware-intel-graphics
 firmware-amd-graphics
+
+# Additional core utilities
+systemd-timesyncd
+openssh-client
+zip
+unzip
+xz-utils
+zstd

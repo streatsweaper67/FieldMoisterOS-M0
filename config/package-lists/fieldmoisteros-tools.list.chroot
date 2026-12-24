@@ -8,3 +8,11 @@ tmux
 btop
 ripgrep
 fastfetch
+
+# Additional system administration tools
+htop
+ncdu
+lsof
+tree
+zsh
+lynis

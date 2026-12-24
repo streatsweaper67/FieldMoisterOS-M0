@@ -4,3 +4,6 @@ apparmor
 apparmor-utils
 unattended-upgrades
 apt-listchanges
+
+# Additional firewall capabilities
+nftables

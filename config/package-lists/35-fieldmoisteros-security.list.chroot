@@ -1,0 +1,24 @@
+# FieldMoisterOS M0 security and development toolkit
+
+# Wireless and network assessment
+aircrack-ng
+wireshark
+
+# Authorized security assessment
+sqlmap
+hydra
+john
+nikto
+yara
+
+# Python security development
+python3-scapy
+python3-impacket
+
+# Software development and debugging
+build-essential
+python3-dev
+gdb
+strace
+ltrace
+binutils

@@ -7,3 +7,20 @@ firefox-esr
 network-manager-gnome
 calamares
 calamares-settings-debian
+
+# Additional desktop capabilities
+udisks2
+gvfs
+gvfs-backends
+mousepad
+ark
+flameshot
+bluez
+blueman
+pipewire
+pipewire-audio
+pipewire-pulse
+wireplumber
+fonts-noto
+fonts-noto-color-emoji
+os-prober

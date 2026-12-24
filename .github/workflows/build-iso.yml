@@ -21,8 +21,11 @@ on:
       - "VERSION"
       - ".github/workflows/build-iso.yml"
 
+# Least privilege: every job gets a read-only token by default. Only the
+# build-iso job below is granted write access, because it publishes the
+# GitHub Release on v* tags.
 permissions:
-  contents: write
+  contents: read
 
 # Cancel an older in-progress build of the same branch/PR when a new commit lands.
 concurrency:
@@ -35,7 +38,12 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
+      - name: Make runner apt resilient to transient mirror errors
+        run: |
+          printf '%s\n' 'Acquire::Retries "5";' 'Acquire::http::Timeout "60";' 'Acquire::https::Timeout "60";' \
+            | sudo tee /etc/apt/apt.conf.d/80-fieldmoisteros-retries
+
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
       - name: Install checkers
         run: sudo apt-get update && sudo apt-get install -y shellcheck desktop-file-utils python3-yaml xz-utils
@@ -56,8 +64,15 @@ jobs:
     needs: validate
     runs-on: ubuntu-latest
     timeout-minutes: 240
+    permissions:
+      contents: write   # required by softprops/action-gh-release on v* tags
 
     steps:
+      - name: Make runner apt resilient to transient mirror errors
+        run: |
+          printf '%s\n' 'Acquire::Retries "5";' 'Acquire::http::Timeout "60";' 'Acquire::https::Timeout "60";' \
+            | sudo tee /etc/apt/apt.conf.d/80-fieldmoisteros-retries
+
       - name: Free runner disk space
         run: |
           sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/share/boost /usr/local/lib/android
@@ -65,7 +80,7 @@ jobs:
           df -h
 
       - name: Check out source
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
       - name: Build ISO inside privileged Debian container
         run: |
@@ -121,7 +136,7 @@ jobs:
       - name: Upload boot-test serial logs
         if: always()
         continue-on-error: true
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: boot-test-logs
           path: boot-*.log
@@ -155,7 +170,7 @@ jobs:
 
       - name: Publish GitHub Release on version tag
         if: startsWith(github.ref, 'refs/tags/v')
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2
         with:
           name: FieldMoisterOS ${{ github.ref_name }}
           generate_release_notes: true
@@ -164,7 +179,7 @@ jobs:
       - name: Upload ISO and checksum artifact
         if: "!startsWith(github.ref, 'refs/tags/v')"
         continue-on-error: true
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: FieldMoisterOS-amd64-ISO
           path: output/*
